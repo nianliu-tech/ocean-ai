@@ -1,0 +1,3 @@
+session_id,tool,model,started_at,ended_at,export_file,purpose,related_commits
+6b1bdbd3-a140-83ea-be7b-0bd61ecf3d70,ChatGPT Work / Codex,not-exposed-in-export,2026-12-11T11:17:37Z,2026-12-11T12:55:33Z,ai/sessions/6b1bdbd3-full-conversation.md,"Requirements analysis, schema and API design, full-stack implementation, A1-A7 verification, UI polish, and documentation","b908c39;9809f60;2454eef;67ce43f;ba4d374;b88b6fa;40d3e00;81ebf11;61a562a;be735ca;a0eac95;b9bb8f3"
+01a264dc-0971-78b0-b67b-7a07fba9e6aa,Codex App Server (local runtime trace),not-exposed-in-logs,2026-12-11T11:27:51Z,2026-12-11T11:29:50Z,ai/sessions/01a264dc-codex-runtime-log.md,"Supplementary local Codex runtime trace from ~/.codex/logs_2.sqlite for ~/ocean-ai","b908c39;9809f60"
