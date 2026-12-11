@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { demoActors } from '../shared/contracts.ts';
 import type { Actor, CertificatePage, SortField } from '../shared/contracts.ts';
-import { errorMessage, json } from './api.ts';
+import { errorMessage, json, request } from './api.ts';
+import { BulkIssueDialog, CertificateDialog } from './dialogs.tsx';
 import './style.css';
 
 type DemoActor = keyof typeof demoActors;
@@ -37,6 +38,10 @@ function Workspace({ token }: { token: string }) {
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: CertificatePage; error?: string }>();
+  const [selectedCertificate, setSelectedCertificate] = useState<number>();
+  const [issueDialog, setIssueDialog] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const filters = new URLSearchParams({ q: query, sort, direction });
   const listParams = new URLSearchParams(filters);
   listParams.set('page', String(page));
@@ -66,6 +71,26 @@ function Workspace({ token }: { token: string }) {
   const total = current?.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
 
+  async function downloadCsv() {
+    setExporting(true);
+    setExportError('');
+    try {
+      const response = await request(token, '/certificates/export?' + filters.toString());
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'certificates.csv';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (error) {
+      setExportError(errorMessage(error));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const reload = () => setRefresh((value) => value + 1);
+
   return <main className="container">
     <div className="heading">
       <div>
@@ -73,7 +98,16 @@ function Workspace({ token }: { token: string }) {
         <h1>Certificates</h1>
         <p className="subtitle">Review and manage training certificates.</p>
       </div>
+      <div className="actions">
+        <button className="button" disabled={!actor || exporting} onClick={() => void downloadCsv()}>
+          {exporting ? 'Preparing CSV…' : 'Export CSV'}
+        </button>
+        <button className="button primary" disabled={!actor} onClick={() => setIssueDialog(true)}>
+          Issue certificates
+        </button>
+      </div>
     </div>
+    {exportError && <p className="error" role="alert">{exportError}</p>}
     {identityError && <p className="error" role="alert">{identityError}</p>}
     <section className="panel" aria-label="Certificate results">
       <div className="toolbar">
@@ -120,7 +154,8 @@ function Workspace({ token }: { token: string }) {
             {current?.data?.items.map((item) => <tr key={item.id}>
               <td className="learner">{item.learner.name}</td>
               <td>{item.course.title}</td>
-              <td className="serial">{item.serialNumber}</td>
+              <td className="serial"><button className="serial-link" aria-label={`Open certificate ${item.serialNumber}`}
+                onClick={() => setSelectedCertificate(item.id)}>{item.serialNumber}</button></td>
               <td className="issued">{item.issuedLocalDateTime.replace('T', ' ').slice(0, 16)}</td>
               <td><span className={item.status === 'ACTIVE' ? 'badge active' : 'badge'}>
                 {item.status === 'ACTIVE' ? 'Active' : 'Revoked'}
@@ -140,6 +175,10 @@ function Workspace({ token }: { token: string }) {
         </div>
       </footer>
     </section>
+    {selectedCertificate !== undefined && <CertificateDialog id={selectedCertificate}
+      token={token} onClose={() => setSelectedCertificate(undefined)} onChanged={reload} />}
+    {issueDialog && <BulkIssueDialog token={token}
+      onClose={() => setIssueDialog(false)} onChanged={reload} />}
   </main>;
 }
 

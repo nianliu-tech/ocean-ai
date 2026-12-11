@@ -59,3 +59,22 @@ td { min-height: 52px; }
   .search { flex-basis: 100%; flex-wrap: nowrap; }
   .search input { flex: 1; min-width: 0; }
 }
+
+.button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+.button.primary:not(:disabled):hover { background: var(--strong); }
+.button.danger { color: #873426; border-color: #d7b3ab; }
+.button.danger:not(:disabled):hover { background: #fbefec; }
+.serial-link { padding: 0; color: var(--accent); border: 0; background: none; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 14px; color: inherit; }
+dialog::backdrop { background: #10251acc; }
+.dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+.dialog-heading h2 { margin: 0; font-size: 1.3rem; }
+.details { display: grid; grid-template-columns: max-content 1fr; gap: 12px 20px; margin-block: 24px; font-size: .92rem; }
+.details dt, .details small { color: var(--muted); }
+.details dd { margin: 0; overflow-wrap: anywhere; }
+.dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 20px; }
+.dialog-actions p { width: 100%; margin: 0 0 6px; }
+.course-field { display: grid; gap: 7px; font-weight: 600; }
+.issue-summary { font-weight: 650; }
+.issue-results { list-style: none; padding: 0; }
+.issue-results li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding: 10px 0; }
