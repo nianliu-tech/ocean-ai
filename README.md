@@ -30,17 +30,28 @@ curl -H 'Authorization: Bearer demo-east-77fc1a337d074c81b21fced1200c3b2d' \
 npm run verify
 ```
 
-The test runner starts isolated HTTP servers on ephemeral loopback ports, creates temporary SQLite files, and deletes them after the run. It checks HTTP results and database side effects, including audit counts. The scenarios below use fresh demo data. To reproduce manually with a fresh file, start with `OCEAN_AI_DB=data/manual.sqlite npm start`.
+The HTTP suite starts isolated servers on ephemeral loopback ports using temporary SQLite files. It checks response bodies and database side effects, including audit counts. A6 runs the same seed script as `npm run seed:large` and measures each complete CSV response, including whether pagination finishes during the first download.
+
+To run the browser suite after installing the project dependencies, install Chromium once and run verification:
+
+```sh
+npx playwright-core install chromium
+npm run verify:ui
+```
+
+For an existing Google Chrome installation, run `OCEAN_AI_BROWSER_CHANNEL=chrome npm run verify:ui`. The browser suite builds the frontend and uses isolated databases on ephemeral loopback ports. It tests search feedback and retry, tenant switching, local dates, issuance with a lost response, revocation confirmation, pagination, and complete CSV downloads from the second page of a filtered result. Neither suite modifies the demo database. The commands require permission to open loopback ports, and browser verification also requires permission to launch a browser process.
+
+The scenarios below use fresh demo data. To reproduce manually with a fresh file, start with `OCEAN_AI_DB=data/manual.sqlite npm start`.
 
 | Scenario | Manual reproduction |
 | --- | --- |
 | **A1 Tenant isolation** | Use Bob to list or export certificates and see `WEST-0001` only. As Bob, request `GET /api/certificates/1`, post to `/api/certificates/1/revoke`, or post `{"courseId":1}` to bulk issuance with a new key. Each inaccessible-object request returns `404`. |
 | **A2 Idempotency** | As Alice, post `{"courseId":1}` twice or concurrently to `/api/certificates/bulk-issue` with the same `Idempotency-Key`. Compare the responses and verify one new certificate and one issuance event. |
 | **A3 Conflict** | With the key from A2, post `{"courseId":3}` as Alice. Expect `409`. Retry course 1 with that key and compare the original response. |
-| **A4 Learner results** | On fresh data, use the Issue certificates dialog for East's Safety 101. Expect Sam Rivera issued, Jordan Kim skipped because the course is incomplete, and Alex Lee skipped because already certified. |
-| **A5 Time zones** | Open `EAST-0001` as Alice and `WEST-0001` as Bob. Both share the same UTC instant. Their local display times are January 11 at 00:30 and January 10 at 21:30 respectively. Verify those respective dates in the CSV. |
+| **A4 Learner results** | On fresh data, open Course learners for East's Safety 101 to review all three enrollments. The Issue certificates dialog shows the same preview. Submit and expect Sam Rivera issued, Jordan Kim skipped because the course is incomplete, and Alex Lee skipped because already certified. |
+| **A5 Time zones** | Open `EAST-0001` as Alice and `WEST-0001` as Bob. Both share the same UTC instant. Their local display times are January 11 at 00:30 and January 10 at 21:30 respectively. Verify those dates in the CSV. `npm run verify` adds multiple records to check that date sorting and its tie-breaker use the local calendar date. |
 | **A6 Large export** | Use the separate database below. As Alice, search for `Alex`, sort by learner in ascending order, and export twice. Request the list while the first export runs. Each CSV has 50,001 matching data rows in the same order and each complete request must finish within 60 seconds. |
-| **A7 Revocation** | Open `EAST-0001` as Alice and confirm revocation. Repeat `POST /api/certificates/1/revoke` as Alice and confirm the original revocation timestamp is returned. Verify there is one `REVOKED` audit event for certificate 1. |
+| **A7 Revocation** | Open `EAST-0001` as Alice and confirm revocation. Repeat `POST /api/certificates/1/revoke` as Alice and confirm the original revocation timestamp is returned. Verify there is one `REVOKED` audit event for certificate 1. A new bulk issuance for Safety 101 skips Alex with the revoked-certificate reason and preserves the original revoked certificate. |
 
 For write requests provide `Content-Type: application/json` when sending JSON, plus the bearer token. Bulk issuance also requires `Idempotency-Key`. The API contract is in [DESIGN.md](DESIGN.md).
 

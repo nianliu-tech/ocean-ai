@@ -39,7 +39,7 @@ function Workspace({ token }: { token: string }) {
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: CertificatePage; error?: string }>();
   const [selectedCertificate, setSelectedCertificate] = useState<number>();
-  const [issueDialog, setIssueDialog] = useState(false);
+  const [courseDialog, setCourseDialog] = useState<'review' | 'issue'>();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const filters = new URLSearchParams({ q: query, sort, direction });
@@ -68,8 +68,18 @@ function Workspace({ token }: { token: string }) {
   }, [key, route, token]);
 
   const current = result?.key === key ? result : undefined;
+  const loading = !current;
+  const visibleItems = (loading ? result : current)?.data?.items;
   const total = current?.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
+
+  let resultSummary = 'Loading certificates…';
+  if (loading && query) resultSummary = 'Searching for “' + query + '”…';
+  if (current?.error) resultSummary = 'Unable to load certificates.';
+  if (current?.data) {
+    resultSummary = `${total.toLocaleString()} ${total === 1 ? 'certificate' : 'certificates'}`;
+    if (query) resultSummary += ` matching “${query}”`;
+  }
 
   async function downloadCsv() {
     setExporting(true);
@@ -99,10 +109,11 @@ function Workspace({ token }: { token: string }) {
         <p className="subtitle">Review and manage training certificates.</p>
       </div>
       <div className="actions">
+        <button className="button" disabled={!actor} onClick={() => setCourseDialog('review')}>Course learners</button>
         <button className="button" disabled={!actor || exporting} onClick={() => void downloadCsv()}>
           {exporting ? 'Preparing CSV…' : 'Export CSV'}
         </button>
-        <button className="button primary" disabled={!actor} onClick={() => setIssueDialog(true)}>
+        <button className="button primary" disabled={!actor} onClick={() => setCourseDialog('issue')}>
           Issue certificates
         </button>
       </div>
@@ -113,7 +124,9 @@ function Workspace({ token }: { token: string }) {
       <div className="toolbar">
         <form className="search" onSubmit={(event) => {
           event.preventDefault();
-          setQuery(search.trim());
+          const submittedQuery = search.trim();
+          if (submittedQuery === query && page === 1) reload();
+          setQuery(submittedQuery);
           setPage(1);
         }}>
           <input type="search" value={search} maxLength={100} aria-label="Learner name or serial number"
@@ -122,7 +135,7 @@ function Workspace({ token }: { token: string }) {
               setSearch(value);
               if (!value) { setQuery(''); setPage(1); }
             }} />
-          <button type="submit" className="button">Search</button>
+          <button type="submit" className="button search-button">Search</button>
         </form>
         <div className="sort">
           <label htmlFor="sort">Sort by</label>
@@ -140,18 +153,22 @@ function Workspace({ token }: { token: string }) {
           </select>
         </div>
       </div>
-      <div className="table-scroll">
+      <div className="search-feedback" role="status">
+        {loading && <span className="search-spinner" aria-hidden="true" />}
+        <span key={key} className={query && current?.data ? 'search-match' : undefined}>{resultSummary}</span>
+      </div>
+      <div className={`table-scroll${loading ? ' is-loading' : ''}`} aria-busy={loading}>
         <table>
           <thead><tr><th>Learner</th><th>Course</th><th>Serial number</th><th>Issued locally</th><th>Status</th></tr></thead>
           <tbody>
-            {!current && <tr><td colSpan={5}><p className="notice" role="status">Loading certificates…</p></td></tr>}
+            {loading && !visibleItems?.length && <tr><td colSpan={5}><p className="notice">Loading certificates…</p></td></tr>}
             {current?.error && <tr><td colSpan={5}><div className="notice error" role="alert">
               {current.error} <button className="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button>
             </div></td></tr>}
             {current?.data?.items.length === 0 && <tr><td colSpan={5}>
-              <p className="notice" role="status">No certificates found.</p>
+              <p className="notice">No certificates found.</p>
             </td></tr>}
-            {current?.data?.items.map((item) => <tr key={item.id}>
+            {visibleItems?.map((item) => <tr key={item.id}>
               <td className="learner">{item.learner.name}</td>
               <td>{item.course.title}</td>
               <td className="serial"><button className="serial-link" aria-label={`Open certificate ${item.serialNumber}`}
@@ -165,9 +182,8 @@ function Workspace({ token }: { token: string }) {
         </table>
       </div>
       <footer className="pagination">
-        <span>{current?.data && `${total.toLocaleString()} ${total === 1 ? 'certificate' : 'certificates'}`}</span>
         <div>
-          <button className="button" disabled={page <= 1}
+          <button className="button" disabled={loading || page <= 1}
             onClick={() => setPage((value) => value - 1)}>Previous</button>
           <span>Page {page}{current?.data && ` of ${pages}`}</span>
           <button className="button" disabled={!current?.data || page >= pages}
@@ -177,8 +193,8 @@ function Workspace({ token }: { token: string }) {
     </section>
     {selectedCertificate !== undefined && <CertificateDialog id={selectedCertificate}
       token={token} onClose={() => setSelectedCertificate(undefined)} onChanged={reload} />}
-    {issueDialog && <BulkIssueDialog token={token}
-      onClose={() => setIssueDialog(false)} onChanged={reload} />}
+    {courseDialog && <BulkIssueDialog token={token} reviewOnly={courseDialog === 'review'}
+      onClose={() => setCourseDialog(undefined)} onChanged={reload} />}
   </main>;
 }
 

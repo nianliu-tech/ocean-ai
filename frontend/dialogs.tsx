@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { BulkResult, Certificate, Course, IssueResult } from '../shared/contracts.ts';
+import type { BulkResult, Certificate, Course, CourseLearnerPage, IssueResult, LearnerIssuanceStatus } from '../shared/contracts.ts';
 import { errorMessage, json } from './api.ts';
 
 function Dialog({ title, busy, onClose, children }: {
@@ -67,6 +67,7 @@ export function CertificateDialog({ id, token, onClose, onChanged }: {
         <dt>Issued locally</dt><dd>{item.issuedLocalDateTime.replace('T', ' ')} <small>{item.issuedTimeZone}</small></dd>
         <dt>Status</dt><dd>{item.status === 'ACTIVE' ? 'Active' : 'Revoked'}</dd>
       </dl>
+      {item.status === 'REVOKED' && <p className="subtitle">This enrollment is excluded from bulk issuance.</p>}
       {item.status === 'ACTIVE' && <div className="dialog-actions">
         {confirming && <p>Revoke this certificate for {item.learner.name}?</p>}
         <button className="button danger" disabled={busy} onClick={() => {
@@ -82,18 +83,28 @@ export function CertificateDialog({ id, token, onClose, onChanged }: {
 const reasons: Record<Extract<IssueResult, { reason: string }>['reason'], string> = {
   NOT_COMPLETED: 'Course not completed',
   ALREADY_CERTIFIED: 'Already certified',
+  CERTIFICATE_REVOKED: 'Certificate revoked · reissue unavailable',
   SERIAL_UNAVAILABLE: 'A unique serial number could not be allocated',
 };
 
-export function BulkIssueDialog({ token, onClose, onChanged }: {
-  token: string; onClose: () => void; onChanged: () => void;
+const learnerStatuses: Record<LearnerIssuanceStatus, string> = { ...reasons, ELIGIBLE: 'Eligible to issue' };
+const rosterPageSize = 10;
+
+export function BulkIssueDialog({ token, reviewOnly, onClose, onChanged }: {
+  token: string; reviewOnly: boolean; onClose: () => void; onChanged: () => void;
 }) {
   const [courses, setCourses] = useState<Course[]>();
   const [courseId, setCourseId] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<BulkResult>();
+  const [page, setPage] = useState(1);
+  const [rosterRetry, setRosterRetry] = useState(0);
+  const [rosterResponse, setRosterResponse] = useState<{ key: string; data?: CourseLearnerPage; error?: string }>();
   const attempt = useRef<{ courseId: number; key: string } | undefined>(undefined);
+  const rosterRoute = `/courses/${courseId}/learners?page=${page}&pageSize=${rosterPageSize}`;
+  const rosterKey = rosterRoute + '#' + rosterRetry;
+  const roster = rosterResponse?.key === rosterKey ? rosterResponse : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,8 +117,19 @@ export function BulkIssueDialog({ token, onClose, onChanged }: {
     return () => controller.abort();
   }, [token]);
 
+  useEffect(() => {
+    if (!courseId) return;
+    const controller = new AbortController();
+    json<CourseLearnerPage>(token, rosterRoute, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setRosterResponse({ key: rosterKey, data }); })
+      .catch((error) => {
+        if (!controller.signal.aborted) setRosterResponse({ key: rosterKey, error: errorMessage(error) });
+      });
+    return () => controller.abort();
+  }, [courseId, rosterKey, rosterRoute, token]);
+
   async function submit() {
-    if (!courseId || busy) return;
+    if (reviewOnly || !roster?.data?.total || busy) return;
     if (attempt.current?.courseId !== courseId) {
       attempt.current = { courseId, key: crypto.randomUUID() };
     }
@@ -128,7 +150,7 @@ export function BulkIssueDialog({ token, onClose, onChanged }: {
     }
   }
 
-  return <Dialog title="Issue certificates" busy={busy} onClose={onClose}>
+  return <Dialog title={reviewOnly ? 'Course learners' : 'Issue certificates'} busy={busy} onClose={onClose}>
     {error && <p className="error" role="alert">{error}</p>}
     {!courses && !error && <p role="status">Loading courses…</p>}
     {courses?.length === 0 && <p>No courses available.</p>}
@@ -136,17 +158,41 @@ export function BulkIssueDialog({ token, onClose, onChanged }: {
       event.preventDefault();
       void submit();
     }}>
-      <p>Issue certificates to eligible learners enrolled in the selected course.</p>
+      <p>{reviewOnly ? 'Review completion and certificate eligibility for each learner.' :
+        'Issue certificates to all eligible learners in the selected course.'}</p>
       <label className="course-field">Course
-        <select value={courseId} disabled={busy} onChange={(event) => setCourseId(Number(event.target.value))}>
+        <select value={courseId} disabled={busy} onChange={(event) => {
+          setCourseId(Number(event.target.value));
+          setPage(1);
+          setError('');
+        }}>
           {courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
         </select>
       </label>
-      <div className="dialog-actions">
-        <button className="button primary" disabled={busy || !courseId}>
+      {!roster && <p role="status">Loading learners…</p>}
+      {roster?.error && <p className="error" role="alert">{roster.error}{' '}
+        <button type="button" className="button" onClick={() => setRosterRetry((value) => value + 1)}>Retry loading learners</button>
+      </p>}
+      {roster?.data && (roster.data.total === 0 ? <p>No enrolled learners.</p> : <>
+        <p className="subtitle" role="status">{roster.data.total.toLocaleString()} enrolled {roster.data.total === 1 ? 'learner' : 'learners'}</p>
+        <div className="table-scroll"><table className="learner-roster" aria-label="Course enrollments">
+          <thead><tr><th scope="col">Learner</th><th scope="col">Completion</th><th scope="col">Issuance status</th></tr></thead>
+          <tbody>{roster.data.items.map((learner) => <tr key={learner.enrollmentId}>
+            <th scope="row">{learner.learnerName}</th><td>{learner.completed ? 'Completed' : 'Incomplete'}</td>
+            <td>{learnerStatuses[learner.status]}</td>
+          </tr>)}</tbody>
+        </table></div>
+        {roster.data.total > rosterPageSize && <div className="pagination">
+          <button type="button" className="button" disabled={busy || page === 1} onClick={() => setPage(page - 1)}>Previous learners</button>
+          <span>Page {page} of {Math.ceil(roster.data.total / rosterPageSize)}</span>
+          <button type="button" className="button" disabled={busy || page * rosterPageSize >= roster.data.total} onClick={() => setPage(page + 1)}>Next learners</button>
+        </div>}
+      </>)}
+      {!reviewOnly && <div className="dialog-actions">
+        <button className="button primary" disabled={busy || !roster?.data?.total}>
           {busy ? 'Issuing…' : error ? 'Retry issuance' : 'Issue certificates'}
         </button>
-      </div>
+      </div>}
     </form>}
     {result && <>
       <p role="status" className="issue-summary">

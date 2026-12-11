@@ -36,8 +36,22 @@ input, select, .button { min-height: 38px; border: 1px solid #cbd8d0; border-rad
 input[type="search"] { width: min(100%, 294px); }
 .button { font-weight: 600; }
 .button:not(:disabled):hover { background: #edf5ef; }
+.search-button { color: var(--accent); background: #edf5ef; border-color: #adc9b8; transition: background-color .15s; }
+.search-button:not(:disabled):hover { background: #dcece1; }
+.search-button:not(:disabled):active { background: #c9e1d2; }
 .sort label, .pagination { color: var(--muted); font-size: .85rem; }
+.toolbar { padding-bottom: 8px; }
+.search-feedback { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 20px 8px; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.search-match { color: var(--accent); font-weight: 650; animation: search-match .4s ease-out; }
+.search-spinner { flex: 0 0 12px; height: 12px; border: 2px solid #c8ddd0; border-top-color: var(--accent); border-radius: 50%; animation: search-spin .7s linear infinite; }
+@keyframes search-spin { to { transform: rotate(360deg); } }
+@keyframes search-match { from { background-color: #dceee3; } to { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .search-button { transition: none; }
+  .search-spinner, .search-match { animation: none; }
+}
 .table-scroll { overflow-x: auto; }
+.table-scroll.is-loading tbody { opacity: .6; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: .91rem; }
 th, td { padding: 14px 20px; border-top: 1px solid var(--line); }
 th { color: #465b51; background: #f5f8f5; font-weight: 650; font-size: .78rem; white-space: nowrap; }
@@ -49,13 +63,13 @@ td { min-height: 52px; }
 .badge.active { color: #185e42; background: #e4f1e8; }
 .notice { margin: 0; padding: 34px 0; text-align: center; color: var(--muted); }
 .error { color: #973b30; }
-.pagination { border-top: 1px solid var(--line); }
+.pagination { justify-content: flex-end; border-top: 1px solid var(--line); }
 .pagination button { min-height: 34px; }
 @media (max-width: 620px) {
   .topbar-inner, .container { padding-inline: 16px; }
   .container { padding-top: 30px; }
   .actor-select > span { position: absolute; clip-path: inset(50%); }
-  .toolbar, .pagination, th, td { padding-inline: 12px; }
+  .toolbar, .search-feedback, .pagination, th, td { padding-inline: 12px; }
   .search { flex-basis: 100%; flex-wrap: nowrap; }
   .search input { flex: 1; min-width: 0; }
 }
@@ -75,6 +89,9 @@ dialog::backdrop { background: #10251acc; }
 .dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 20px; }
 .dialog-actions p { width: 100%; margin: 0 0 6px; }
 .course-field { display: grid; gap: 7px; font-weight: 600; }
+.learner-roster { margin-block: 10px; }
+.learner-roster th, .learner-roster td { padding: 9px 10px; }
+.learner-roster tbody th { background: var(--surface); color: inherit; font-size: inherit; }
 .issue-summary { font-weight: 650; }
 .issue-results { list-style: none; padding: 0; }
 .issue-results li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding: 10px 0; }

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import { bulkIssue, getCertificate, HttpError, listCertificates, positiveInt, readFilters, revoke } from './certificates.ts';
+import { bulkIssue, getCertificate, HttpError, listCertificates, listCourseLearners, positiveInt, readFilters, revoke } from './certificates.ts';
 import type { ActorContext } from './certificates.ts';
 import { digest, initialize } from './db.ts';
 
@@ -45,6 +45,10 @@ export function createServer(databasePath: string) {
     const items = db.prepare('SELECT id, title FROM courses WHERE tenant_id = ? ORDER BY title, id')
       .all(actorFor(res).tenantId);
     res.json({ items });
+  });
+  api.get('/courses/:id/learners', (req, res) => {
+    res.json(listCourseLearners(db, actorFor(res).tenantId, positiveInt(req.params.id),
+      positiveInt(req.query.page ?? 1), positiveInt(req.query.pageSize ?? 10)));
   });
   api.get('/certificates', (req, res) => {
     const filters = readFilters(req.query, true);
@@ -123,8 +127,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const databasePath = resolve(process.env.OCEAN_AI_DB ?? 'data/demo.sqlite');
   const port = Number(process.env.PORT ?? 3000);
   const { app, close } = createServer(databasePath);
-  const server = app.listen(port, '127.0.0.1', () => {
-    console.log(`Certificate console: http://127.0.0.1:${port}`);
+  const server = app.listen(port, '127.0.0.1');
+  server.once('listening', () => {
+    const address = server.address();
+    if (address && typeof address !== 'string') {
+      console.log(`Certificate console: http://127.0.0.1:${address.port}`);
+    }
+  });
+  server.once('error', (error) => {
+    console.error(`Could not start the certificate console: ${error.message}`);
+    close();
+    process.exitCode = 1;
   });
   server.on('close', close);
 }

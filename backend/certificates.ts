@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { sortFields } from '../shared/contracts.ts';
-import type { BulkResult, Certificate, IssueResult, SortField } from '../shared/contracts.ts';
+import type { BulkResult, Certificate, CourseLearnerPage, IssueResult, LearnerIssuanceStatus, SortField } from '../shared/contracts.ts';
 import { digest, localDateTime, transaction } from './db.ts';
 
 export class HttpError extends Error {
@@ -130,6 +130,36 @@ export function revoke(db: DatabaseSync, actor: ActorContext, id: number) {
   }, true);
 }
 
+const courseEnrollments = `FROM enrollments e
+  JOIN learners l ON l.id = e.learner_id AND l.tenant_id = e.tenant_id
+  LEFT JOIN certificates cert ON cert.tenant_id = e.tenant_id AND cert.enrollment_id = e.id
+  WHERE e.tenant_id = ? AND e.course_id = ?`;
+const enrollmentColumns = 'e.id, e.learner_id, l.name, e.completed_at_utc, cert.id AS certificate_id, cert.revoked_at_utc';
+
+function issuanceStatus(row: { completed_at_utc?: unknown; certificate_id?: unknown; revoked_at_utc?: unknown }): LearnerIssuanceStatus {
+  if (!row.completed_at_utc) return 'NOT_COMPLETED';
+  if (row.revoked_at_utc) return 'CERTIFICATE_REVOKED';
+  return row.certificate_id === null ? 'ELIGIBLE' : 'ALREADY_CERTIFIED';
+}
+
+function requireCourse(db: DatabaseSync, tenantId: number, courseId: number) {
+  if (!db.prepare('SELECT 1 FROM courses WHERE tenant_id = ? AND id = ?').get(tenantId, courseId)) notFound();
+}
+
+export function listCourseLearners(db: DatabaseSync, tenantId: number, courseId: number, page: number, pageSize: number): CourseLearnerPage {
+  const offset = (page - 1) * pageSize;
+  if (pageSize > 100 || !Number.isSafeInteger(offset)) return invalid();
+  return transaction(db, () => {
+    requireCourse(db, tenantId, courseId);
+    const total = Number(db.prepare('SELECT count(*) AS total FROM enrollments WHERE tenant_id = ? AND course_id = ?')
+      .get(tenantId, courseId)?.total);
+    const rows = db.prepare('SELECT ' + enrollmentColumns + ' ' + courseEnrollments + ' ORDER BY e.id LIMIT ? OFFSET ?')
+      .all(tenantId, courseId, pageSize, offset);
+    return { total, items: rows.map((row) => ({ enrollmentId: Number(row.id), learnerName: String(row.name),
+      completed: Boolean(row.completed_at_utc), status: issuanceStatus(row) })) };
+  });
+}
+
 export function bulkIssue(db: DatabaseSync, actor: ActorContext, key: unknown, body: unknown): BulkResult {
   if (typeof key !== 'string' || !/^[!-~]{1,128}$/.test(key) ||
       !body || typeof body !== 'object' || Object.keys(body).length !== 1 ||
@@ -138,9 +168,7 @@ export function bulkIssue(db: DatabaseSync, actor: ActorContext, key: unknown, b
   const { tenantId, actorId, timeZone } = actor;
   const hash = digest(JSON.stringify({ courseId }));
   return transaction(db, () => {
-    if (!db.prepare('SELECT 1 FROM courses WHERE tenant_id = ? AND id = ?').get(tenantId, courseId)) {
-      return notFound();
-    }
+    requireCourse(db, tenantId, courseId);
     const existing = db.prepare(`
       SELECT request_hash, result_json FROM bulk_issue_operations
       WHERE tenant_id = ? AND actor_id = ? AND idempotency_key = ?`).get(tenantId, actorId, key);
@@ -150,11 +178,8 @@ export function bulkIssue(db: DatabaseSync, actor: ActorContext, key: unknown, b
       }
       return JSON.parse(String(existing.result_json)) as BulkResult;
     }
-    const enrollments = db.prepare(`
-      SELECT e.id, e.learner_id, l.name, e.completed_at_utc, cert.id AS certificate_id
-      FROM enrollments e JOIN learners l ON l.id = e.learner_id AND l.tenant_id = e.tenant_id
-      LEFT JOIN certificates cert ON cert.tenant_id = e.tenant_id AND cert.enrollment_id = e.id
-      WHERE e.tenant_id = ? AND e.course_id = ? ORDER BY e.id`).all(tenantId, courseId);
+    const enrollments = db.prepare('SELECT ' + enrollmentColumns + ' ' + courseEnrollments + ' ORDER BY e.id')
+      .all(tenantId, courseId);
     const at = new Date().toISOString();
     const date = localDateTime(at, timeZone).slice(0, 10);
     const insertCertificate = db.prepare(`
@@ -166,8 +191,8 @@ export function bulkIssue(db: DatabaseSync, actor: ActorContext, key: unknown, b
       const learner = {
         enrollmentId: Number(row.id), learnerId: Number(row.learner_id), learnerName: String(row.name),
       };
-      if (!row.completed_at_utc) return { ...learner, outcome: 'skipped', reason: 'NOT_COMPLETED' };
-      if (row.certificate_id !== null) return { ...learner, outcome: 'skipped', reason: 'ALREADY_CERTIFIED' };
+      const status = issuanceStatus(row);
+      if (status !== 'ELIGIBLE') return { ...learner, outcome: 'skipped', reason: status };
       const created = insertCertificate.get(tenantId, learner.enrollmentId,
         `CERT-${randomUUID()}`, at, timeZone, date);
       if (!created) return { ...learner, outcome: 'failed', reason: 'SERIAL_UNAVAILABLE' };

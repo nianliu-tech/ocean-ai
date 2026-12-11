@@ -36,6 +36,7 @@ Routes use `/api` and require `Authorization: Bearer <token>`. Responses use JSO
 | --- | --- |
 | `GET /api/me` | Returns administrator email, role, and current tenant details. |
 | `GET /api/courses` | Returns `{ items }` containing accessible course IDs and titles. |
+| `GET /api/courses/:id/learners` | Returns `{ items, total }` for tenant-scoped course enrollments with completion and issuance status. Accepts `page` and `pageSize`. |
 | `GET /api/certificates` | Accepts `q`, `sort`, `direction`, `page`, `pageSize`. Returns `{ items, page, pageSize, total }`. |
 | `GET /api/certificates/:id` | Returns serial, course, learner, status, issuance UTC and local date/time, time zone, and optional revocation timestamp. |
 | `POST /api/certificates/bulk-issue` | Requires `Idempotency-Key` and JSON `{ "courseId": 1 }`. Returns `{ operationId, courseId, summary, results }`, with per-learner outcomes `issued`, `skipped`, or `failed`. |

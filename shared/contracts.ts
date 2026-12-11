@@ -6,6 +6,11 @@ export const demoActors = {
 export const sortFields = ['learnerName', 'serialNumber', 'issuedDate'] as const;
 export type SortField = (typeof sortFields)[number];
 export type Course = { id: number; title: string };
+export type LearnerIssuanceStatus = 'ELIGIBLE' | 'NOT_COMPLETED' | 'ALREADY_CERTIFIED' | 'CERTIFICATE_REVOKED';
+export type CourseLearnerPage = {
+  items: { enrollmentId: number; learnerName: string; completed: boolean; status: LearnerIssuanceStatus }[];
+  total: number;
+};
 export type Certificate = {
   id: number;
   serialNumber: string;
@@ -30,7 +35,7 @@ export type IssueResult = {
   learnerName: string;
 } & (
   | { outcome: 'issued'; certificateId: number }
-  | { outcome: 'skipped'; reason: 'NOT_COMPLETED' | 'ALREADY_CERTIFIED' }
+  | { outcome: 'skipped'; reason: Exclude<LearnerIssuanceStatus, 'ELIGIBLE'> }
   | { outcome: 'failed'; reason: 'SERIAL_UNAVAILABLE' }
 );
 export type BulkResult = {
