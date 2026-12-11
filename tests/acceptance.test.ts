@@ -12,17 +12,21 @@ import { demoActors } from '../shared/contracts.ts';
 async function fixture(t: TestContext, large = false) {
   const directory = await mkdtemp(join(tmpdir(), 'ocean-ai-test-'));
   const path = join(directory, 'test.sqlite');
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  let closeFixture: (() => Promise<void>) | undefined;
+  t.after(async () => {
+    try { await closeFixture?.(); }
+    finally { await rm(directory, { recursive: true, force: true }); }
+  });
   if (large) {
     const db = initialize(path);
     try { addExportFixtures(db); } finally { db.close(); }
   }
   const { app, close } = createServer(path);
   const server = app.listen(0, '127.0.0.1');
-  t.after(async () => {
-    await new Promise<void>((done, fail) => server.close((error) => error ? fail(error) : done()));
-    close();
-  });
+  closeFixture = async () => {
+    try { await new Promise<void>((done, fail) => server.close((error) => error ? fail(error) : done())); }
+    finally { close(); }
+  };
   await once(server, 'listening');
   const addr = server.address();
   assert.ok(addr && typeof addr !== 'string');
@@ -130,7 +134,16 @@ test('A6: 100,000 seeded rows, filtered stable exports and concurrent pagination
   assert.deepEqual(list.items.map((item: { serialNumber: string }) => item.serialNumber),
     ['LOAD-000005', 'LOAD-000007', 'LOAD-000009']);
   assert.ok(firstElapsed < 60_000 && secondElapsed < 60_000);
-  t.diagnostic(`Export times: ${firstElapsed.toFixed(0)} ms and ${secondElapsed.toFixed(0)} ms`);
+  const fullStart = performance.now();
+  const allLoadRows = await request('/certificates/export?q=LOAD-&sort=serialNumber&direction=asc');
+  assert.equal(allLoadRows.status, 200);
+  const fullRows = (await allLoadRows.text()).trimEnd().split('\r\n');
+  const fullElapsed = performance.now() - fullStart;
+  assert.equal(fullRows.length, 100_001);
+  assert.match(fullRows[1], /LOAD-000001/);
+  assert.match(fullRows.at(-1) ?? '', /LOAD-100000/);
+  assert.ok(fullElapsed < 60_000);
+  t.diagnostic(`Export times: ${firstElapsed.toFixed(0)} ms and ${secondElapsed.toFixed(0)} ms (50,001 rows each), ${fullElapsed.toFixed(0)} ms (100,000 rows)`);
 });
 
 test('A7: repeat revocation returns the same state with one audit event', async (t) => {
